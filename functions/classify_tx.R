@@ -211,14 +211,14 @@ vending_contracts <- c(
   "KT1UzjDKju7P372WTLvCiEGoVRCskfoQ4V8A"
 )
 
-# Create null income statement
-is <- operations[0, ]
-
 # Identify unique operation groups
 operations_hash <- operations %>% distinct(., hash)
 
 # Adjust operation data
 operations %<>% mutate(., bidKey = "")
+
+# Create null income statement
+is <- operations[0, ] %>% mutate(., case=character())
 
 # Iterate over unique operation groups to build income statement
 for (i in 1:nrow(operations_hash)) {
