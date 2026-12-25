@@ -47,7 +47,7 @@ xtz_income <- 0
 xtz_income_data <- is[0, ]
 
 # Loop through rows of income statement to generate tax figures
-for (i in 1:nrow(is)) {
+for (i in seq_len(nrow(is))) {
 
   # Initialize variables
   xtz_balance    <- 0
@@ -133,7 +133,7 @@ for (i in 1:nrow(is)) {
     }
 
     # Subtract Tezos from balance sheet, calculate tax figures
-    for (j in 1:nrow(bs)) {
+    for (j in seq_len(nrow(bs))) {
       if (xtz_balance <= 0) break
       if (bs$asset[j] == "xtz" & bs$quantity[j] > 0) {
 
@@ -173,7 +173,7 @@ for (i in 1:nrow(is)) {
       ))
       tax_8949 %<>% 
         add_row(.,
-          Description   = paste(xtz_balance, bs$asset[j]),
+          Description   = paste(xtz_balance, "xtz"),
           Date_Acquired = NA,
           Date_Sold     = as_date(is_i$timestamp),
           Proceeds      = round(xtz_balance * (xtz_proceeds / is_i$xtzSent), 2),

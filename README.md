@@ -22,6 +22,7 @@ Users of 'tez-tax' should have a firm understanding of the R programming languag
 * Update the contents of configuration file, '00_Config.R', and run it. The configuration file should be run prior to each 'tez-tax' session.
 	+ Coinbase is the only exchange-specific importer, but it is currently incompatible with Coinbase's updated CSV format. Other exchange transactions must be added or modified manually; see 'functions/cb_import.R' for the expected structure.
 	+ To download Coinbase exchange data, navigate to [Coinbase.com/reports](https://www.coinbase.com/reports) and generate a transaction history CSV report.
+	+ The configuration loads 'staplr', which is used by '04_Tax_Generation.R' to create PDF forms.
 
 * Download operations data via the [TzKT API](https://api.tzkt.io/) by running '01_Operations_Data.R'.
 	+ This step will likely take the longest as it downloads blockchain data for all wallets included in the configuration file.

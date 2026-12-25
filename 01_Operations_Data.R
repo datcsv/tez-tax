@@ -19,7 +19,7 @@
 # Get account operations: First pass
 limit_ops <- 1000
 date_span_all <- c("2016-01-01T00:00:00Z", date_span[2])
-for (i in 1:length(wallets)) {
+for (i in seq_along(wallets)) {
   operations_i <- tzkt_operations(
     address=wallets[i], limit=limit_ops, span=date_span_all, quote=currency
   )
@@ -51,7 +51,7 @@ operations_hash <- operations %>%
   filter(., target[[2]] %in% wallets | target[[1]] %in% wallets) %>%
   distinct(., hash)
 
-for (i in 1:nrow(operations_hash)) {
+for (i in seq_len(nrow(operations_hash))) {
   operations_i <- tzkt_operations_hash(operations_hash[i, ], quote=currency)
   operations_i %<>% select(., any_of(op_names))
   if ("parameter" %in% names(operations_i)) {
@@ -66,7 +66,7 @@ for (i in 1:nrow(operations_hash)) {
 
 # Get account operations: OBJKT v1 contract (Early bigmap workaround)
 contracts <- c("KT1Dno3sQZwR5wUCWxzaohwuJwG3gX1VWj1Z")
-for (i in 1:length(contracts)) {
+for (i in seq_along(contracts)) {
   operations_i <- tzkt_operations(
     address=contracts[i], limit=limit_ops, span=date_span_all, quote=currency
   )
@@ -80,12 +80,12 @@ for (i in 1:length(contracts)) {
   else objkt_operations %<>% bind_rows(., operations_i)
 }
 objkt_operations_hash <- objkt_operations %>% distinct(., hash)
-for (i in 1:nrow(objkt_operations_hash)) {
+for (i in seq_len(nrow(objkt_operations_hash))) {
   operations_i <- filter(objkt_operations, hash == objkt_operations_hash[i, ])
   parameter_entry <- operations_i$parameter$entrypoint
   parameter_value <- operations_i$parameter$value
   token_receiver <- list_check(operations_i$parameter$value, "to_")
-  if (("swap" %in% parameter_entry > 0) & (token_receiver %in% wallets)) {
+  if (("swap" %in% parameter_entry) & (token_receiver %in% wallets)) {
     operations_i %<>% select(., any_of(op_names))
     operations %<>% bind_rows(., operations_i)
   }

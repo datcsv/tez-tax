@@ -36,7 +36,7 @@ batch_list <- c(
   "collect", "harvest", "fulfill_ask", "retract_offer", "retract_ask", "ask", 
   "retract_bid", "fulfill_bid", "fulfill_offer", "listing_accept"
 )
-for (i in 1:nrow(operations)) {
+for (i in seq_len(nrow(operations))) {
 
   # Adjust batch transactions
   if (i == 1) {

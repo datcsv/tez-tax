@@ -30,6 +30,13 @@ run_test <- function(name, test) {
   cat("ok\n")
 }
 
+run_test("list_check handles NULL values and inherited classes", function() {
+  stopifnot(is.na(list_check(list(value=NULL), "value")))
+  check_equal(list_check(data.frame(value=7), "value"), 7)
+  custom_list <- structure(list(value=9), class=c("custom", "list"))
+  check_equal(list_check(custom_list, "value"), 9)
+})
+
 wallet <- "tz1-test-wallet"
 external <- "tz1-test-external"
 
@@ -142,6 +149,12 @@ run_test("fxhash mint with no remaining rows does not error", function() {
   check_equal(nrow(classify(fixture)), 0)
 })
 
+run_test("empty operation input returns an empty income statement", function() {
+  check_equal(nrow(classify(operations_fixture(
+    character(), character(), numeric()
+  ))), 0)
+})
+
 run_test("wallet XTZ transfer preserves only the fee", function() {
   fixture <- operations_fixture(NA_character_, wallet, 2, received=2,
                                 sender=wallet, initiator=wallet)
@@ -202,6 +215,15 @@ run_test("XTZ sales consume acquisition lots in FIFO order", function() {
   check_equal(length(result$warnings), 0)
 })
 
+run_test("XTZ deficit is handled when there are no acquisition lots", function() {
+  fixture <- accounting_fixture()[3, ]
+  result <- run_accounting(fixture)
+  check_equal(result$tax_8949$Description, "4 xtz")
+  check_equal(result$tax_8949$Proceeds, 40)
+  stopifnot(any(grepl("Tezos deficit, cost basis assumed zero",
+                      result$warnings, fixed=TRUE)))
+})
+
 run_test("missing token lot emits an actionable warning", function() {
   fixture <- accounting_fixture()[1:2, ]
   fixture$xtzSent[2] <- 0
@@ -215,6 +237,28 @@ run_test("missing token lot emits an actionable warning", function() {
                       result$warnings, fixed=TRUE)))
   check_equal(result$tax_8949$Cost_Basis, 0)
   stopifnot(is.na(result$tax_8949$Date_Acquired))
+})
+
+run_test("PDF merge warns only when Staplr does not report success", function() {
+  merge_code <- tail(parse("04_Tax_Generation.R"), 2)
+  for (result in c(TRUE, FALSE, NA)) {
+    env <- new.env(parent=globalenv())
+    env$tax_8949_dir <- tempdir()
+    env$staple_pdf <- function(...) result
+    warnings <- character()
+    withCallingHandlers(
+      eval(merge_code, envir=env),
+      warning=function(w) {
+        warnings <<- c(warnings, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+    if (isTRUE(result)) {
+      check_equal(length(warnings), 0)
+    } else {
+      check_equal(warnings, "Failed to merge 8949 forms.")
+    }
+  }
 })
 
 cat("All tests passed.\n")

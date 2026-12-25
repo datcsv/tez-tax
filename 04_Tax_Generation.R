@@ -83,7 +83,7 @@ tax_8949 %<>% mutate(.,
 tax_8949_intuit %>% write_csv(., file=paste0(tax_8949_dir, "/tax_8949_full.csv"))
 
 # Write tax form 8949 to turbotax compatible CSV files
-for (i in 1:ceiling(nrow(tax_8949) / 3999)) {
+for (i in seq_len(ceiling(nrow(tax_8949) / 3999))) {
   tax_8949_intuit %>%
     filter(., row_number() %in% (1 + (i - 1) * 3999):(i * 3999)) %>%
     write_csv(., file=paste0(tax_8949_dir, "/tax_8949_", str_pad(i, 2, pad="0"), ".csv"))
@@ -202,7 +202,7 @@ if (nrow(tax_8949_short) > 0) {
     f8949_fields[[5]][[3]] <- "3"
     
     # Update capital gain/loss entry fields
-    for (j in 1:min(14, nrow(tax_8949_short) + 1 - i)) {
+    for (j in seq_len(min(14, nrow(tax_8949_short) + 1 - i))) {
       f8949_fields[[6  + (j - 1) * 8]][[3]] <- tax_8949_short[[i + j - 1, 1]]
       f8949_fields[[7  + (j - 1) * 8]][[3]] <- tax_8949_short[[i + j - 1, 2]]
       f8949_fields[[8  + (j - 1) * 8]][[3]] <- tax_8949_short[[i + j - 1, 3]]
@@ -247,7 +247,7 @@ if (nrow(tax_8949_long) > 0) {
     f8949_fields[[122 + 5]][[3]] <- "3"
     
     # Update capital gain/loss entry fields
-    for (j in 1:min(14, nrow(tax_8949_long) + 1 - i)) {
+    for (j in seq_len(min(14, nrow(tax_8949_long) + 1 - i))) {
       f8949_fields[[122 + 6  + (j - 1) * 8]][[3]] <- tax_8949_long[[i + j - 1, 1]]
       f8949_fields[[122 + 7  + (j - 1) * 8]][[3]] <- tax_8949_long[[i + j - 1, 2]]
       f8949_fields[[122 + 8  + (j - 1) * 8]][[3]] <- tax_8949_long[[i + j - 1, 3]]
@@ -282,4 +282,4 @@ staple <- staple_pdf(
   output_filepath=paste0(tax_8949_dir, "/f8949_Final.pdf"),
   overwrite=TRUE
 )
-if (staple > 0) warning("Failed to merge 8949 forms.")
+if (!isTRUE(staple)) warning("Failed to merge 8949 forms.")
