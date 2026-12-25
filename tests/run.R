@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 
-required <- c("dplyr", "tibble", "stringr", "magrittr", "lubridate")
+required <- c("curl", "jsonlite", "dplyr", "tibble", "stringr", "magrittr", "lubridate")
 missing <- required[!vapply(required, requireNamespace, logical(1), quietly=TRUE)]
 if (length(missing) > 0) {
   stop("Missing R packages: ", paste(missing, collapse=", "))
@@ -16,6 +16,7 @@ suppressPackageStartupMessages({
 
 source("functions/list_check.R")
 source("functions/quick_case.R")
+source("functions/tzkt_api.R")
 
 check_equal <- function(actual, expected) {
   if (!isTRUE(all.equal(actual, expected, check.attributes=FALSE))) {
@@ -259,6 +260,292 @@ run_test("PDF merge warns only when Staplr does not report success", function() 
       check_equal(warnings, "Failed to merge 8949 forms.")
     }
   }
+})
+
+run_test("activity cursor preserves same-level operations and skips transfer activity", function() {
+  urls <- character()
+  fetch <- function(url) {
+    urls <<- c(urls, url)
+    if (length(urls) == 1) {
+      list(data.frame(id=c(10, 9), type=c("transaction", "token_transfer"), level=c(5, 5)))
+    } else {
+      list(data.frame(id=8, type="transaction", level=5))
+    }
+  }
+  result <- tzkt_account_history("wallet", c("2016-01-01", "2024-12-31"),
+                                 limit=2, fetch=fetch)
+  check_equal(result$id, c(10, 8))
+  stopifnot(grepl("lastId=9", urls[2], fixed=TRUE))
+  stopifnot(grepl("timestamp.le=2024-12-31", urls[2], fixed=TRUE))
+})
+
+run_test("activity cursor rejects repeated pages", function() {
+  fetch <- function(url) list(data.frame(id=c(10, 9), type="transaction"))
+  error <- tryCatch({
+    tzkt_account_history("wallet", c("2016-01-01", "2024-12-31"), limit=2, fetch=fetch)
+    NULL
+  }, error=identity)
+  stopifnot(inherits(error, "error"), grepl("non-decreasing IDs", conditionMessage(error)))
+})
+
+run_test("activity and hash responses with mixed parameter shapes combine", function() {
+  activity <- data.frame(id=1, amount="12", stringsAsFactors=FALSE)
+  activity$parameter <- data.frame(entrypoint="transfer")
+  activity$parameter$value <- list(list(token_id="7", amount="1"))
+  group <- data.frame(id=2, amount=3, stringsAsFactors=FALSE)
+  group$parameter <- data.frame(entrypoint="default", value="unit")
+  combined <- bind_rows(tzkt_normalize_operations(activity),
+                        tzkt_normalize_operations(group))
+  check_equal(combined$amount, c(12, 3))
+  check_equal(list_check(combined$parameter$value[1], "token_id"), "7")
+  check_equal(combined$parameter$value[[2]], "unit")
+
+  invalid <- data.frame(amount="not a number")
+  error <- tryCatch({ tzkt_normalize_operations(invalid); NULL }, error=identity)
+  stopifnot(inherits(error, "error"))
+})
+
+run_test("TzKT retries throttled requests and retains successful results", function() {
+  calls <- 0L
+  waits <- numeric()
+  response <- function(status, body="[]", headers="") {
+    list(status_code=status, content=charToRaw(body), headers=charToRaw(headers))
+  }
+  fetch <- function(urls) {
+    calls <<- calls + 1L
+    if (calls == 1L) {
+      list(response(200, '[{"id":1}]'),
+           response(429, headers="HTTP/1.1 429 Too Many Requests\r\nRetry-After: 3\r\n\r\n"))
+    } else {
+      check_equal(urls, "second")
+      list(response(200, '[{"id":2}]'))
+    }
+  }
+  result <- tzkt_fetch_json(c("first", "second"), fetch_batch=fetch,
+                            sleep=function(x) waits <<- c(waits, x))
+  check_equal(vapply(result, function(x) x$id, numeric(1)), c(1, 2))
+  stopifnot(calls == 2L, waits[1] >= 3)
+})
+
+run_test("TzKT fails on permanent, malformed and exhausted responses", function() {
+  response <- function(status, body="[]") {
+    list(status_code=status, content=charToRaw(body), headers=charToRaw(""))
+  }
+  for (reply in list(response(400), response(200, "{}"), response(200, "["),
+                     response(200, "[{}]"), response(200, "[{},{}]"), response(503))) {
+    error <- tryCatch({
+      tzkt_fetch_json("test", fetch_batch=function(urls) list(reply),
+                      sleep=function(x) NULL, max_attempts=2)
+      NULL
+    }, error=identity)
+    stopifnot(inherits(error, "error"))
+  }
+})
+
+run_test("malformed later activity page cannot terminate history successfully", function() {
+  calls <- 0L
+  fetch_batch <- function(urls) {
+    calls <<- calls + 1L
+    body <- if (calls == 1L) '[{"id":2,"type":"transaction"}]' else '[{}]'
+    list(list(status_code=200L, content=charToRaw(body), headers=charToRaw("")))
+  }
+  fetch <- function(urls) {
+    tzkt_fetch_json(urls, fetch_batch=fetch_batch, sleep=function(x) NULL)
+  }
+  error <- tryCatch({
+    tzkt_account_history("wallet", c("2016-01-01", "2024-12-31"), limit=1, fetch=fetch)
+    NULL
+  }, error=identity)
+  stopifnot(calls == 2L, inherits(error, "error"),
+            grepl("unexpected response shape", conditionMessage(error)))
+})
+
+run_test("TzKT request batches are bounded and paced", function() {
+  sizes <- integer()
+  waits <- numeric()
+  fetch <- function(urls) {
+    sizes <<- c(sizes, length(urls))
+    lapply(urls, function(url) list(
+      status_code=200L, content=charToRaw("[]"), headers=charToRaw("")
+    ))
+  }
+  result <- tzkt_fetch_json(as.character(1:9), fetch_batch=fetch,
+                            sleep=function(x) waits <<- c(waits, x))
+  check_equal(sizes, c(4, 4, 1))
+  stopifnot(length(result) == 9, length(waits) == 3, all(waits > 0))
+})
+
+run_test("download keeps existing data if a hash response is incomplete", function() {
+  script <- normalizePath("01_Operations_Data.R", mustWork=TRUE)
+  tmp <- tempfile("tez-tax-download-test-")
+  dir.create(tmp)
+  old_wd <- getwd()
+  on.exit({
+    setwd(old_wd)
+    unlink(tmp, recursive=TRUE)
+  }, add=TRUE)
+  setwd(tmp)
+  dir.create("data")
+  operations <- data.frame(id=999)
+  save(operations, file="data/operations.RData")
+
+  env <- new.env(parent=globalenv())
+  env$wallets <- "wallet"
+  env$date_span <- c("2024-01-01T00:00:00Z", "2024-12-31T23:59:59Z")
+  env$currency <- "usd"
+  env$tzkt_account_history <- function(...) {
+    tibble(id=1, hash="op-test", type="transaction",
+           target=data.frame(address="wallet"))
+  }
+  env$tzkt_fetch_json <- function(...) {
+    list(data.frame(id=2, hash="op-test", type="transaction"))
+  }
+  error <- tryCatch({ source(script, local=env); NULL }, error=identity)
+  stopifnot(inherits(error, "error"),
+            grepl("missing known operations", conditionMessage(error)))
+  saved <- new.env()
+  load("data/operations.RData", envir=saved)
+  check_equal(saved$operations$id, 999)
+})
+
+run_test("download keeps existing data if a later activity page is malformed", function() {
+  script <- normalizePath("01_Operations_Data.R", mustWork=TRUE)
+  tmp <- tempfile("tez-tax-download-test-")
+  dir.create(tmp)
+  old_wd <- getwd()
+  on.exit({
+    setwd(old_wd)
+    unlink(tmp, recursive=TRUE)
+  }, add=TRUE)
+  setwd(tmp)
+  dir.create("data")
+  operations <- data.frame(id=999)
+  save(operations, file="data/operations.RData")
+
+  calls <- 0L
+  fetch_batch <- function(urls) {
+    calls <<- calls + 1L
+    body <- if (calls == 1L) '[{"id":2,"type":"transaction"}]' else '[{}]'
+    list(list(status_code=200L, content=charToRaw(body), headers=charToRaw("")))
+  }
+  fetch <- function(urls) {
+    tzkt_fetch_json(urls, fetch_batch=fetch_batch, sleep=function(x) NULL)
+  }
+  env <- new.env(parent=globalenv())
+  env$wallets <- "wallet"
+  env$date_span <- c("2024-01-01T00:00:00Z", "2024-12-31T23:59:59Z")
+  env$currency <- "usd"
+  env$tzkt_account_history <- function(address, span, quote, limit) {
+    tzkt_account_history(address, span, quote, limit=1, fetch=fetch)
+  }
+  error <- tryCatch({ source(script, local=env); NULL }, error=identity)
+  stopifnot(calls == 2L, inherits(error, "error"),
+            grepl("unexpected response shape", conditionMessage(error)))
+  saved <- new.env()
+  load("data/operations.RData", envir=saved)
+  check_equal(saved$operations$id, 999)
+})
+
+run_test("download handles a wallet without targeted operations", function() {
+  script <- normalizePath("01_Operations_Data.R", mustWork=TRUE)
+  tmp <- tempfile("tez-tax-download-test-")
+  dir.create(tmp)
+  old_wd <- getwd()
+  on.exit({
+    setwd(old_wd)
+    unlink(tmp, recursive=TRUE)
+  }, add=TRUE)
+  setwd(tmp)
+  dir.create("data")
+  env <- new.env(parent=globalenv())
+  env$wallets <- "wallet"
+  env$date_span <- c("2024-01-01T00:00:00Z", "2024-12-31T23:59:59Z")
+  env$currency <- "usd"
+  env$tzkt_account_history <- function(address, ...) {
+    if (address != "wallet") return(data.frame())
+    tibble(id=1, hash="op-test", type="transaction",
+           target=data.frame(address="another-wallet"))
+  }
+  env$tzkt_fetch_json <- function(...) stop("Unexpected hash request")
+  source(script, local=env)
+  saved <- new.env()
+  load("data/operations.RData", envir=saved)
+  check_equal(saved$operations$id, 1)
+})
+
+run_test("download combines hash groups and early OBJKT matches", function() {
+  script <- normalizePath("01_Operations_Data.R", mustWork=TRUE)
+  tmp <- tempfile("tez-tax-download-test-")
+  dir.create(tmp)
+  old_wd <- getwd()
+  on.exit({
+    setwd(old_wd)
+    unlink(tmp, recursive=TRUE)
+  }, add=TRUE)
+  setwd(tmp)
+  dir.create("data")
+  env <- new.env(parent=globalenv())
+  env$wallets <- "wallet"
+  env$date_span <- c("2024-01-01T00:00:00Z", "2024-12-31T23:59:59Z")
+  env$currency <- "usd"
+  wallet_op <- tibble(id=1, hash="op-test", type="transaction",
+                      target=data.frame(address="wallet"), bakerFee=1000)
+  wallet_op$parameter <- data.frame(entrypoint="default")
+  wallet_op$parameter$value <- list(NULL)
+  hash_wallet_op <- wallet_op
+  hash_wallet_op$parameter$value <- list(NA)
+  objkt_op <- tibble(id=3, hash="op-objkt", type="transaction",
+                     target=data.frame(address="contract"))
+  objkt_op$parameter <- data.frame(entrypoint="swap")
+  objkt_op$parameter$value <- list(list(to_="wallet"))
+  env$tzkt_account_history <- function(address, ...) {
+    if (address == "wallet") wallet_op else objkt_op
+  }
+  env$tzkt_fetch_json <- function(...) {
+    list(bind_rows(hash_wallet_op, tibble(id=2, hash="op-test", type="transaction",
+                                         target=data.frame(address="contract"))))
+  }
+  source(script, local=env)
+  saved <- new.env()
+  load("data/operations.RData", envir=saved)
+  check_equal(saved$operations$id, c(1, 2, 3))
+  check_equal(sum(saved$operations$bakerFee, na.rm=TRUE), 1000)
+})
+
+run_test("income statement deduplicates saved operations before summing fees", function() {
+  script <- normalizePath("02_IS_Generation.R", mustWork=TRUE)
+  tmp <- tempfile("tez-tax-statement-test-")
+  dir.create(tmp)
+  old_wd <- getwd()
+  on.exit({
+    setwd(old_wd)
+    unlink(tmp, recursive=TRUE)
+  }, add=TRUE)
+  setwd(tmp)
+  dir.create("data")
+  operations <- tibble(
+    id=c(1, 1, 2), hash="op-test", type="transaction", status="applied",
+    level=1L, timestamp="2024-01-01T00:00:00Z", amount=0,
+    bakerFee=c(1000, 1000, 2000), storageFee=0, allocationFee=0
+  )
+  operations$initiator <- data.frame(alias=NA_character_, address="wallet")
+  operations$sender <- data.frame(alias=NA_character_, address="wallet")
+  operations$target <- data.frame(alias=NA_character_, address="contract")
+  operations$parameter <- data.frame(entrypoint="default")
+  operations$parameter$value <- list(NULL, NA, NULL)
+  operations$quote <- data.frame(usd=1)
+  save(operations, file="data/operations.RData")
+
+  env <- new.env(parent=globalenv())
+  env$wallets <- "wallet"
+  env$cb_path <- NA
+  env$source <- function(file) {
+    stopifnot(file == "functions/classify_tx.R")
+    env$is <- env$operations
+  }
+  source(script, local=env)
+  check_equal(env$is$id, c(1, 2))
+  check_equal(env$is$xtzFee, c(0.003, 0.003))
 })
 
 cat("All tests passed.\n")
