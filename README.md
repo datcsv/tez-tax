@@ -48,6 +48,10 @@ Users of 'tez-tax' should have a firm understanding of the R programming languag
 	+ This step relies on the ['staplr' R package](https://cran.r-project.org/web/packages/staplr/index.html).
 	+ The Intuit-compatible CSV export currently labels every transaction as short-term. The PDF Form 8949 output is split into short- and long-term transactions using the recorded acquisition and sale dates; transactions with a missing acquisition date are treated as short-term.
 
+## Tests
+
+From the repository root, run `Rscript tests/run.R`. The tests use synthetic data, run offline, and do not read or write the project's `data` directory. They require the `dplyr`, `tibble`, `stringr`, `magrittr`, and `lubridate` packages, but not `staplr`.
+
 ## License
 
 Copyright 2026 datcsv
