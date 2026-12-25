@@ -17,7 +17,7 @@ jobs:
         with:
           use-public-rspm: true
       - name: Install test dependencies
-        run: Rscript -e 'install.packages(c("dplyr", "tibble", "stringr", "magrittr", "lubridate"))'
+        run: Rscript -e 'install.packages(c("curl", "jsonlite", "dplyr", "tibble", "stringr", "magrittr", "lubridate"))'
       - name: Check R syntax
         run: Rscript -e 'invisible(lapply(list.files(pattern = "[.]R$", recursive = TRUE), parse))'
       - name: Run offline tests

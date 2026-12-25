@@ -18,6 +18,7 @@
 
 # Load operations data
 load(file="data/operations.RData")
+operations %<>% distinct(., id, hash, .keep_all=TRUE)
 
 # Split nested features in operations data
 operations$initiatorAlias   <- operations$initiator$alias

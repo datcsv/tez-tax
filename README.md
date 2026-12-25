@@ -34,6 +34,7 @@ The 'staplr' package requires Java 8 or later. Run the scripts from the reposito
 
 * Download operations data via the [TzKT API](https://api.tzkt.io/) by running '01_Operations_Data.R'.
 	+ This step will likely take the longest as it downloads blockchain data for all wallets included in the configuration file.
+	+ Data provided by [TzKT API](https://tzkt.io). The downloader uses cursor pagination and up to four concurrent requests per 1.1 seconds. TzKT's free tier currently allows up to 10 calls per second and 500,000 per day; other users sharing your IP also consume the quota. Retries respect `Retry-After` when provided, but stop if the requested delay exceeds one hour. If the download fails, previously saved data is not replaced.
 	+ The [TzKT API](https://api.tzkt.io/) queries may miss operations unless a configured wallet initiated the operation or received XTZ. For example, airdropped FA2 tokens from external accounts may not be downloaded.
 	+ For the same wallet list, date span, and currency, the saved download can be reused. Rerun this step if any of these change or you need to refresh the downloaded data.
 
@@ -62,7 +63,7 @@ The 'staplr' package requires Java 8 or later. Run the scripts from the reposito
 
 ## Tests
 
-From the repository root, run `Rscript tests/run.R`. The tests use synthetic data, run offline, and do not read or write the project's `data` directory. They require the `dplyr`, `tibble`, `stringr`, `magrittr`, and `lubridate` packages, but not `staplr`.
+From the repository root, run `Rscript tests/run.R`. The tests use synthetic data, run offline, and do not read or write the project's `data` directory. They require the `curl`, `jsonlite`, `dplyr`, `tibble`, `stringr`, `magrittr`, and `lubridate` packages, but not `staplr`.
 
 To also test PDF generation against the 2021–2025 templates, run `Rscript tests/pdf.R`. This requires the packages used by the scripts, Java, and Poppler's `pdftotext` and `pdfinfo` commands; it writes synthetic data to a temporary directory.
 

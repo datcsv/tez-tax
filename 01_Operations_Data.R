@@ -19,22 +19,14 @@
 # Get account operations: First pass
 limit_ops <- 1000
 date_span_all <- c("2016-01-01T00:00:00Z", date_span[2])
-for (i in seq_along(wallets)) {
-  operations_i <- tzkt_operations(
-    address=wallets[i], limit=limit_ops, span=date_span_all, quote=currency
-  )
-  while ((nrow(operations_i) > 0) & (nrow(operations_i) %% limit_ops) == 0) {
-    level <- min(operations_i$level + 1)
-    operations_i %<>% bind_rows(.,
-      tzkt_operations(
-        address=wallets[i], level=level, limit=limit_ops, span=date_span_all, 
-        quote=currency
-      )
-    )
-  }
-  if (i == 1) operations <- operations_i
-  else operations %<>% bind_rows(., operations_i)
+if (!length(wallets) || anyNA(wallets) || any(!nzchar(wallets))) {
+  stop("Configure at least one non-empty wallet address")
 }
+operations <- bind_rows(lapply(unique(wallets), function(address) {
+  message("Downloading activity for ", address)
+  tzkt_account_history(address, span=date_span_all, quote=currency, limit=limit_ops)
+}))
+if (!nrow(operations)) stop("No wallet operations found in the configured date span")
 
 # Drop potential excess variables
 op_names <- c(
@@ -47,54 +39,80 @@ op_names <- c(
 operations %<>% select(., any_of(op_names))
 
 # Get account operations: Second pass (Get operations by hash)
-operations_hash <- operations %>% 
-  filter(., target[[2]] %in% wallets | target[[1]] %in% wallets) %>%
-  distinct(., hash)
-
-for (i in seq_len(nrow(operations_hash))) {
-  operations_i <- tzkt_operations_hash(operations_hash[i, ], quote=currency)
-  operations_i %<>% select(., any_of(op_names))
-  if ("parameter" %in% names(operations_i)) {
-    if ("value" %in% names(operations_i$parameter)) {
-      if (class(operations_i$parameter$value) != "list") {
-        operations_i$parameter$value <- list(operations_i$parameter$value)
-      }
-    }
-  }
-  operations %<>% bind_rows(., operations_i)
+if (!"target" %in% names(operations) || !"address" %in% names(operations$target)) {
+  stop("TzKT wallet operations have no target addresses")
 }
+wallet_targets <- operations$target$address %in% wallets
+operations_hash <- unique(operations$hash[wallet_targets])
+if (anyNA(operations_hash) || any(!nzchar(operations_hash))) {
+  stop("A wallet-targeted operation has no hash")
+}
+if (!"id" %in% names(operations) || anyNA(operations$id[wallet_targets])) {
+  stop("A wallet-targeted operation has no ID")
+}
+expected_ids <- split(operations$id[wallet_targets], operations$hash[wallet_targets])
+message("Downloading ", length(operations_hash), " operation groups")
+hash_urls <- if (length(operations_hash)) {
+  paste0(
+    "https://api.tzkt.io/v1/operations/", operations_hash,
+    "?quote=", utils::URLencode(currency, reserved=TRUE)
+  )
+} else character()
+hash_batches <- split(seq_along(hash_urls), ceiling(seq_along(hash_urls) / 100))
+hash_operations <- lapply(hash_batches, function(indices) {
+  responses <- tzkt_fetch_json(hash_urls[indices])
+  groups <- lapply(seq_along(responses), function(i) {
+    x <- responses[[i]]
+    expected_hash <- operations_hash[indices[i]]
+    if (!nrow(x) || !all(c("hash", "type") %in% names(x)) ||
+        anyNA(x$hash) || any(x$hash != expected_hash) || anyNA(x$type)) {
+      stop("Incomplete or invalid TzKT operation group: ", expected_hash)
+    }
+    if (!"id" %in% names(x) || anyNA(x$id) ||
+        !all(expected_ids[[expected_hash]] %in% x$id)) {
+      stop("TzKT operation group is missing known operations: ", expected_hash)
+    }
+    if ("reveal" %in% x$type && nrow(x) > 1) x <- filter(x, type != "reveal")
+    tzkt_normalize_operations(select(x, any_of(op_names)))
+  })
+  bind_rows(groups)
+})
+operations <- bind_rows(operations, bind_rows(hash_operations))
 
 # Get account operations: OBJKT v1 contract (Early bigmap workaround)
 contracts <- c("KT1Dno3sQZwR5wUCWxzaohwuJwG3gX1VWj1Z")
-for (i in seq_along(contracts)) {
-  operations_i <- tzkt_operations(
-    address=contracts[i], limit=limit_ops, span=date_span_all, quote=currency
-  )
-  while (nrow(operations_i) > 0 & (nrow(operations_i) %% limit_ops) == 0) {
-    level <- min(operations_i$level + 1)
-    operations_i %<>% bind_rows(., 
-      tzkt_operations(address=contracts[i], level=level, limit=limit_ops)
-    )
+objkt_operations <- bind_rows(lapply(contracts, function(address) {
+  message("Downloading early OBJKT activity for ", address)
+  tzkt_account_history(address, span=date_span_all, quote=currency, limit=limit_ops)
+}))
+if (nrow(objkt_operations)) {
+  if (!all(c("hash", "parameter") %in% names(objkt_operations)) ||
+      anyNA(objkt_operations$hash)) {
+    stop("Early OBJKT activity is missing hashes or parameters")
   }
-  if (i == 1) objkt_operations <- operations_i
-  else objkt_operations %<>% bind_rows(., operations_i)
-}
-objkt_operations_hash <- objkt_operations %>% distinct(., hash)
-for (i in seq_len(nrow(objkt_operations_hash))) {
-  operations_i <- filter(objkt_operations, hash == objkt_operations_hash[i, ])
-  parameter_entry <- operations_i$parameter$entrypoint
-  parameter_value <- operations_i$parameter$value
-  token_receiver <- list_check(operations_i$parameter$value, "to_")
-  if (("swap" %in% parameter_entry) & (token_receiver %in% wallets)) {
-    operations_i %<>% select(., any_of(op_names))
-    operations %<>% bind_rows(., operations_i)
-  }
+  objkt_groups <- split(objkt_operations, objkt_operations$hash)
+  objkt_matches <- lapply(objkt_groups, function(x) {
+    if ("swap" %in% x$parameter$entrypoint &&
+        list_check(x$parameter$value, "to_") %in% wallets) {
+      select(x, any_of(op_names))
+    }
+  })
+  operations <- bind_rows(operations, bind_rows(objkt_matches))
 }
 
 # Combine and clean operations data
 operations %<>%
   arrange(., id, hash) %>%
-  distinct(.)
+  distinct(., id, hash, .keep_all=TRUE)
 
-# Save transaction data
-save(operations, file="data/operations.RData")
+# Replace the saved data only after every request and transformation succeeds.
+output_file <- "data/operations.RData"
+temporary_file <- tempfile("operations-", tmpdir=dirname(output_file))
+tryCatch({
+  save(operations, file=temporary_file)
+  if (!file.rename(temporary_file, output_file)) {
+    stop("Could not replace ", output_file, "; the existing file was not changed")
+  }
+}, finally={
+  if (file.exists(temporary_file)) unlink(temporary_file)
+})
