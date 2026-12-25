@@ -19,6 +19,14 @@ The authors of 'tez-tax' are not tax professionals and 'tez-tax' is not a tax so
 
 Users of 'tez-tax' should have a firm understanding of the R programming language and the tax implications of their Tezos blockchain activity. All 'tez-tax' outputs should be thoroughly reviewed for accuracy. Failure to critically validate the outputs can result in erroneous estimates.  
 
+Install R and the packages loaded by '00_Config.R':
+
+```r
+install.packages(c("tidyverse", "jsonlite", "lubridate", "magrittr", "readr", "staplr"))
+```
+
+The 'staplr' package requires Java 8 or later. Run the scripts from the repository root.
+
 * Update the contents of configuration file, '00_Config.R', and run it. The configuration file should be run prior to each 'tez-tax' session.
 	+ Coinbase is the only exchange-specific importer, but it is currently incompatible with Coinbase's updated CSV format. Other exchange transactions must be added or modified manually; see 'functions/cb_import.R' for the expected structure.
 	+ To download Coinbase exchange data, navigate to [Coinbase.com/reports](https://www.coinbase.com/reports) and generate a transaction history CSV report.
@@ -27,20 +35,21 @@ Users of 'tez-tax' should have a firm understanding of the R programming languag
 * Download operations data via the [TzKT API](https://api.tzkt.io/) by running '01_Operations_Data.R'.
 	+ This step will likely take the longest as it downloads blockchain data for all wallets included in the configuration file.
 	+ The [TzKT API](https://api.tzkt.io/) queries may miss operations unless a configured wallet initiated the operation or received XTZ. For example, airdropped FA2 tokens from external accounts may not be downloaded.
-	+ For the same wallet list and date span, the saved download can be reused. Rerun this step if either changes or you need to refresh the downloaded data.
+	+ For the same wallet list, date span, and currency, the saved download can be reused. Rerun this step if any of these change or you need to refresh the downloaded data.
 
 * Classify operation groups and generate an initial income statement by running '02_IS_Generation.R'.
 	+ This step relies on 'functions/classify_tx.R' to classify transactions and calculate applicable income statement fields.  
 	+ Once the code has finished running, users should verify that all transactions have been classified correctly. 
 		+ Any misclassified or miscalculated rows or fields should be manually adjusted. 
 		+ Check for unclassified operations with `nrow(filter(is, is.na(case))) > 0`; manually review and adjust any such rows.
+		+ After editing 'is', save it with `save(is, file="data/is.RData")` before running '03_BS_Generation.R', which reloads this file.
 
 *  Generate necessary gain or loss data via a dynamic income statement/balance sheet relationship by running '03_BS_Generation.R'. 
 	+ This step attempts to calculate gains or losses using the provided income statement and exchange data. 
 	+ It is important to note that, due to the API limitations mentioned above, airdropped FA2 tokens from external accounts and similar transactions may not appear in the initial generated income statement. 
-		+ A warning will appear if one of these tokens is otherwise interacted with, as such an interaction will result in a deficient token balance. 
+		+ A warning will appear if a token is sent in excess of its recorded balance.
 		+ When a deficient token balance is encountered, the code assumes a zero cost basis and leaves the acquisition date blank in the 'tax_8949' output.
-		+ Missing acquisition dates should be entered by the user.
+		+ Missing acquisition dates should be entered by the user. After editing 'tax_8949', save it with `save(tax_8949, file="data/tax_8949.RData")` before running '04_Tax_Generation.R', which reloads this file.
 	+ A number of additional, strong assumptions are made during this process that should be thoroughly reviewed in the code.
 	+ Once the code has finished running, reconcile the balance sheet balances against those provided by the [TzKT API](https://api.tzkt.io/) at various points in time.
 	+ Data in 'tax_8949' are used to calculate capital gains income (i.e., Schedule D). Data in 'xtz_income_data' are used to calculate other income (i.e., Schedule 1). Verify that these classifications are correct.
