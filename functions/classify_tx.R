@@ -831,7 +831,7 @@ for (i in 1:nrow(operations_hash)) {
           bidCase  <- "OBJKT win auction (5910)"
         }
         else {
-          warning(cat("\nOBJKT auction contract not recognized:", tx_hash))
+          warning(sprintf("OBJKT auction contract not recognized: %s", tx_hash))
           state <- NA
         }
         
@@ -876,7 +876,7 @@ for (i in 1:nrow(operations_hash)) {
       (sum(wallets %in% x$initiatorAddress) == 0)
     ) {
       token_sender <- x$targetAddress[which(x$targetAddress %in% wallets)][1]
-      x %<>% 
+      x %<>%
         filter(., parameterEntry == "transfer") %>% 
         mutate(., 
           tokenAmount = ifelse(xtzCollect != xtzReceived, 0, tokenAmount),
@@ -1660,11 +1660,12 @@ for (i in 1:nrow(operations_hash)) {
           tokenAmount = 1
         )
       
-      if (x$tokenSender %in% wallets) {
+      is_self_mint <- !is.na(x$tokenSender) & x$tokenSender %in% wallets
+      if (any(is_self_mint)) {
         x %<>% mutate(., 
-          case = "fxhash self-mint",
-          tokenReceiver = tokenSender,
-          tokenSender = NA
+          case = ifelse(is_self_mint, "fxhash self-mint", case),
+          tokenReceiver = ifelse(is_self_mint, tokenSender, tokenReceiver),
+          tokenSender = ifelse(is_self_mint, NA_character_, tokenSender)
         )
       }
 
@@ -1739,11 +1740,12 @@ for (i in 1:nrow(operations_hash)) {
                tokenAmount = 1
         )
       
-      if (x$tokenSender %in% wallets) {
+      is_self_mint <- !is.na(x$tokenSender) & x$tokenSender %in% wallets
+      if (any(is_self_mint)) {
         x %<>% mutate(., 
-          case = "fxhash v2 self-mint",
-          tokenReceiver = tokenSender,
-          tokenSender = NA
+          case = ifelse(is_self_mint, "fxhash v2 self-mint", case),
+          tokenReceiver = ifelse(is_self_mint, tokenSender, tokenReceiver),
+          tokenSender = ifelse(is_self_mint, NA_character_, tokenSender)
         )
       }
       
@@ -1943,18 +1945,23 @@ for (i in 1:nrow(operations_hash)) {
       (sum(wallets %in% x$initiatorAddress) > 0)
     ) {
       xtzCollect <- sort(x$xtzAmount, decreasing=TRUE)[3]
-      token_sender <- x$targetAddress[which(x$targetAddress %in% wallets)][1]
-      x %<>%
-        filter(., parameterEntry == "transfer") %>%
-        mutate(.,
-          tokenAmount = ifelse(xtzCollect != xtzReceived, 0, tokenAmount),
-          tokenSender = ifelse(xtzCollect != xtzReceived, NA, token_sender),
-          case = ifelse(
-            xtzCollect != xtzReceived,
-            "Versum accept offer (sales/royalties)",
-            "Versum accept offer (trade)"
+      if (!is.na(xtzCollect)) {
+        token_sender <- x$targetAddress[which(x$targetAddress %in% wallets)][1]
+        x %<>%
+          filter(., parameterEntry == "transfer") %>%
+          mutate(.,
+            tokenAmount = ifelse(xtzCollect != xtzReceived, 0, tokenAmount),
+            tokenSender = ifelse(xtzCollect != xtzReceived, NA, token_sender),
+            case = ifelse(
+              xtzCollect != xtzReceived,
+              "Versum accept offer (sales/royalties)",
+              "Versum accept offer (trade)"
+            )
           )
-        )
+      }
+      else {
+        x <- y
+      }
     }
     
     # Versum bid
@@ -1988,7 +1995,7 @@ for (i in 1:nrow(operations_hash)) {
     ) {
       xtzCollect <- sort(x$xtzAmount, decreasing=TRUE)[4]
       n_collect <- sum(x$parameterEntry == "collect_swap", na.rm=TRUE)
-      if (n_collect == 1) {
+      if (n_collect == 1 & !is.na(xtzCollect)) {
         token_sender <- x$targetAddress[which(x$targetAddress %in% wallets)][1]
         x %<>%
           filter(., parameterEntry == "transfer") %>%
@@ -2219,17 +2226,23 @@ for (i in 1:nrow(operations_hash)) {
       (sum(wallets %in% x$initiatorAddress) == 0)
     ) {
       xtzCollect <- sort(x$xtzAmount, decreasing=TRUE)[5]
-      x %<>% 
-        quick_case(., entry="transfer", case="Rarible trade") %>%
-        mutate(.,
-          tokenAmount = ifelse(xtzCollect != xtzReceived, 0, tokenAmount),
-          tokenSender = ifelse(xtzCollect != xtzReceived, NA, token_sender),
-          case != ifelse(
-            xtzCollect > xtzReceived,
-            "Rarible collect (sales/royalties)",
-            "Rarible collect (trade)"
+      if (!is.na(xtzCollect)) {
+        token_sender <- x$targetAddress[which(x$targetAddress %in% wallets)][1]
+        x %<>%
+          quick_case(., entry="transfer", case="Rarible trade") %>%
+          mutate(.,
+            tokenAmount = ifelse(xtzCollect != xtzReceived, 0, tokenAmount),
+            tokenSender = ifelse(xtzCollect != xtzReceived, NA, token_sender),
+            case = ifelse(
+              xtzCollect != xtzReceived,
+              "Rarible collect (sales/royalties)",
+              "Rarible collect (trade)"
+            )
           )
-        )
+      }
+      else {
+        x <- y
+      }
     }
     
     # Rarible mint

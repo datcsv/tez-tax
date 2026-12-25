@@ -167,7 +167,10 @@ for (i in 1:nrow(is)) {
     # If balance sheet deficit, issue warning and assume cost basis of zero
     if (xtz_balance > 0) {
 
-      warning(cat("\nTezos deficit, cost basis assumed zero:", i, is_i$id))
+      warning(sprintf(
+        "Tezos deficit, cost basis assumed zero: row %s, operation %s",
+        i, is_i$id
+      ))
       tax_8949 %<>% 
         add_row(.,
           Description   = paste(xtz_balance, bs$asset[j]),
@@ -263,7 +266,10 @@ for (i in 1:nrow(is)) {
       #      an accurate or long-term solution.                                #
       ##########################################################################
       
-      warning(cat("\nToken deficit assumption:", is_i$id, is_i$tokenID))
+      warning(sprintf(
+        "Token deficit assumption: operation %s, token %s",
+        is_i$id, is_i$tokenID
+      ))
       def_acq <- NA
       
       if (!(is_i$case %in% c("Token transfer", "Wallet transfer"))){
@@ -334,7 +340,10 @@ for (i in 1:nrow(is)) {
 
   # If token sent and token received in same transaction, issue warning
   if ((is_i$tokenSent > 0) & (is_i$tokenReceived > 0)) {
-     warning(cat("\nToken sent and received in same transaction!", is_i$id))
+    warning(sprintf(
+      "Token sent and received in the same transaction: operation %s",
+      is_i$id
+    ))
   }
 
   # Balance reconciliation (For debugging)

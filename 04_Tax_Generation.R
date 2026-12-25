@@ -168,7 +168,7 @@ f1040sd_fields[[24]][[3]] <- sprintf("%.2f", ShortTermGainLoss)
 # Long-term gain/loss
 f1040sd_fields[[37]][[3]] <- sprintf("%.2f", LongTermProceeds)
 f1040sd_fields[[38]][[3]] <- sprintf("%.2f", LongTermCosts)
-if (ShortTermAdjustment > 0) {
+if (LongTermAdjustment > 0) {
   f1040sd_fields[[39]][[3]] <- sprintf("%.2f", LongTermAdjustment) 
 }
 f1040sd_fields[[40]][[3]] <- sprintf("%.2f", LongTermGainLoss)
