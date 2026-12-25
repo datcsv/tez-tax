@@ -29,7 +29,7 @@ cb %<>%
 cb_is <- is[0, ]
 
 # For each Coinbase transaction, add row to income statment
-for (i in 1:nrow(cb)) {
+for (i in seq_len(nrow(cb))) {
   
   cb_i   <- cb[i, ]
   x      <- is[0, ]
@@ -118,7 +118,7 @@ for (i in 1:nrow(cb)) {
 
 # Identify and adjust Coinbase/wallet transfers
 drop_rows <- c()
-for (i in 1:nrow(cb_is)) {
+for (i in seq_len(nrow(cb_is))) {
 
   if (cb_is$case[i] == "Coinbase send") {
     time_i <- cb_is$timestamp[i]

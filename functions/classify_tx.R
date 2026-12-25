@@ -221,7 +221,7 @@ operations %<>% mutate(., bidKey = "")
 is <- operations[0, ] %>% mutate(., case=character())
 
 # Iterate over unique operation groups to build income statement
-for (i in 1:nrow(operations_hash)) {
+for (i in seq_len(nrow(operations_hash))) {
   
   ##############################################################################
   # Define variables, as necessary
@@ -235,7 +235,7 @@ for (i in 1:nrow(operations_hash)) {
   
   # Update token data
   if (sum(c("transfer", "mint") %in% x$parameterEntry) > 0) {
-    for (i in 1:nrow(x)) {
+    for (i in seq_len(nrow(x))) {
       
       # Add token metadata, if possible
       if (sum(c("transfer", "mint") %in% x$parameterEntry[i]) > 0) {
@@ -298,12 +298,12 @@ for (i in 1:nrow(operations_hash)) {
     
     # Adjust fxhash v2 batch transfers
     x_temp <- x
-    for (i in 1:nrow(x)) {
+    for (i in seq_len(nrow(x))) {
       if (x$targetAddress[i] == "KT1U6EHmNxJTkvaWJ4ThczG4FSDaHC21ssvi") {
         x_i <- x[i,]
         tx_i = x_i$parameterValue[[1]]$txs[[1]]
         if (length(tx_i) > 0) {
-          for (j in 1:nrow(tx_i)) {
+          for (j in seq_len(nrow(tx_i))) {
             x_j <- x_i
             tx_j <- tx_i[j,]
             x_j$tokenID = str_c(x_j$targetAddress, "_", tx_j$token_id)
@@ -322,7 +322,7 @@ for (i in 1:nrow(operations_hash)) {
     distinct(.)
     
     # Adjust wallet-to-wallet transfers
-    for (i in 1:nrow(x))
+    for (i in seq_len(nrow(x)))
       if ((x$tokenSender[i] %in% wallets) & (x$tokenReceiver[i] %in% wallets)) {
         x$tokenAmount[i] = 0
         x$case[i] = "Wallet transfer"

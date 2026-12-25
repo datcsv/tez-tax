@@ -22,7 +22,7 @@ library("jsonlite")
 library("lubridate")
 library("magrittr")
 library("readr")
-library("staplr") # Staplr requires R 4.1.2 or lower
+library("staplr")
 
 # Load functions
 source("functions/list_check.R")
