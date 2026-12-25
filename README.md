@@ -56,11 +56,15 @@ The 'staplr' package requires Java 8 or later. Run the scripts from the reposito
 	
 * For U.S. users, it may be useful to generate tax documents using '04_Tax_Generation.R'. **The outputs of this step should be used for informational purposes only and are provided as-is. Only a certified tax professional can accurately assess the tax implications of trading XTZ or associated tokens on the Tezos blockchain.**
 	+ This step relies on the ['staplr' R package](https://cran.r-project.org/web/packages/staplr/index.html).
+	+ PDF templates are supported for tax years 2021–2025. The 2026 Form 8949 included in the repository is a draft and is not used for PDF generation.
+	+ The 2025 Form 8949 output assumes digital asset transactions were not reported on Form 1099-B or 1099-DA (boxes I and L). Review and adjust the forms if that assumption does not apply.
 	+ The Intuit-compatible CSV export currently labels every transaction as short-term. The PDF Form 8949 output is split into short- and long-term transactions using the recorded acquisition and sale dates; transactions with a missing acquisition date are treated as short-term.
 
 ## Tests
 
 From the repository root, run `Rscript tests/run.R`. The tests use synthetic data, run offline, and do not read or write the project's `data` directory. They require the `dplyr`, `tibble`, `stringr`, `magrittr`, and `lubridate` packages, but not `staplr`.
+
+To also test PDF generation against the 2021–2025 templates, run `Rscript tests/pdf.R`. This requires the packages used by the scripts, Java, and Poppler's `pdftotext` and `pdfinfo` commands; it writes synthetic data to a temporary directory.
 
 ## License
 

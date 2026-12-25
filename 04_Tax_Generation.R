@@ -22,6 +22,19 @@
 # date when they were received as the result of an airdrop or direct transfer. 
 ################################################################################
 
+source("functions/tax_form_layout.R", local=TRUE)
+tax_year <- year(date_span[2])
+form_layout <- tax_form_layout(tax_year)
+f8949 <- form_layout$f8949
+f1040sd <- form_layout$f1040sd
+f1040s1 <- form_layout$f1040s1
+s1_offset <- form_layout$s1_offset
+
+if (tax_year == 2025) {
+  validate_2025_tax_fields(get_fields(f8949), get_fields(f1040sd),
+                           get_fields(f1040s1))
+}
+
 # Load income statement, balance sheet, and tax data
 load(file="data/is_updated.RData")
 load(file="data/bs.RData")
@@ -93,30 +106,6 @@ for (i in seq_len(ceiling(nrow(tax_8949) / 3999))) {
 tax_8949_short <- tax_8949 %>% filter(., Short_Term)
 tax_8949_long <- tax_8949 %>% filter(., !Short_Term)
 
-# Generate PDF files
-tax_year <- year(date_span[2])
-if (tax_year == 2021) {
-  f8949   <- "forms/2021/f8949.pdf"
-  f1040sd <- "forms/2021/f1040sd.pdf"
-  f1040s1 <- "forms/2021/f1040s1.pdf"
-  s1_offset <- 0
-} else if (tax_year == 2022) {
-  f8949   <- "forms/2022/f8949.pdf"
-  f1040sd <- "forms/2022/f1040sd.pdf"
-  f1040s1 <- "forms/2022/f1040s1.pdf"
-  s1_offset <- 5
-} else if (tax_year == 2023) {
-  f8949   <- "forms/2023/f8949.pdf"
-  f1040sd <- "forms/2023/f1040sd.pdf"
-  f1040s1 <- "forms/2023/f1040s1.pdf"
-  s1_offset <- 5
-} else {
-  f8949   <- "forms/2024/f8949.pdf"
-  f1040sd <- "forms/2024/f1040sd.pdf"
-  f1040s1 <- "forms/2024/f1040s1.pdf"
-  s1_offset <- 5
-}
-
 # Generate tax form 1040 schedule 1
 xtz_income <- sum(xtz_income_data$quote * (xtz_income_data$xtzReceived - xtz_income_data$xtzSent))
 if (xtz_income > 0) {
@@ -125,19 +114,26 @@ if (xtz_income > 0) {
   f1040s1_fields <- get_fields(input_filepath=f1040s1)
   f1040s1_fields[[1]][[3]]  <- legal_name
   f1040s1_fields[[2]][[3]]  <- ssn
-  f1040s1_fields[[27+s1_offset]][[3]] <- "Miscellaneous crypto income"
-  f1040s1_fields[[28+s1_offset]][[3]] <- ""
-  f1040s1_fields[[29+s1_offset]][[3]] <- sprintf("%.2f", xtz_income)
-  f1040s1_fields[[30+s1_offset]][[3]] <- sprintf("%.2f", xtz_income)
-  f1040s1_fields[[31+s1_offset]][[3]] <- sprintf("%.2f", xtz_income)
+  if (tax_year == 2025) {
+    f1040s1_fields[[37]][[3]] <- sprintf("%.2f", xtz_income)
+    f1040s1_fields[[40]][[3]] <- sprintf("%.2f", xtz_income)
+    f1040s1_fields[[41]][[3]] <- sprintf("%.2f", xtz_income)
+  } else {
+    f1040s1_fields[[27+s1_offset]][[3]] <- "Miscellaneous crypto income"
+    f1040s1_fields[[28+s1_offset]][[3]] <- ""
+    f1040s1_fields[[29+s1_offset]][[3]] <- sprintf("%.2f", xtz_income)
+    f1040s1_fields[[30+s1_offset]][[3]] <- sprintf("%.2f", xtz_income)
+    f1040s1_fields[[31+s1_offset]][[3]] <- sprintf("%.2f", xtz_income)
+  }
   
   # Generate PDF file
-  set_fields(
+  written <- set_fields(
     input_filepath=f1040s1,
     output_filepath=paste0(pdf_f1040s1_dir, "/f1040s1.pdf"),
     fields=f1040s1_fields,
     overwrite=TRUE
   )
+  if (!isTRUE(written)) stop("Failed to write Schedule 1 PDF.")
 }
 
 # Generate tax form 1040 schedule D
@@ -180,16 +176,18 @@ f1040sd_fields[[48]][[3]] <- "2"
 f1040sd_fields[[55]][[3]] <- "2"
 
 # Generate PDF file
-set_fields(
+written <- set_fields(
   input_filepath=f1040sd,
   output_filepath=paste0(pdf_f1040sd_dir, "/f1040sd.pdf"),
   fields=f1040sd_fields,
   overwrite=TRUE
 )
+if (!isTRUE(written)) stop("Failed to write Schedule D PDF.")
 
 # Generate tax form 8949, short-term transactions
+generated_8949 <- character()
 if (nrow(tax_8949_short) > 0) {
-  for (i in seq(1, nrow(tax_8949_short), by=14)) {
+  for (i in seq(1, nrow(tax_8949_short), by=form_layout$rows)) {
     
     # Iterator for file name
     if (i == 1) k <- 1
@@ -199,42 +197,47 @@ if (nrow(tax_8949_short) > 0) {
     f8949_fields <- get_fields(input_filepath=f8949)
     f8949_fields[[1]][[3]] <- legal_name
     f8949_fields[[2]][[3]] <- ssn
-    f8949_fields[[5]][[3]] <- "3"
+    f8949_fields[[form_layout$checkbox]][[3]] <- form_layout$checkbox_value
     
     # Update capital gain/loss entry fields
-    for (j in seq_len(min(14, nrow(tax_8949_short) + 1 - i))) {
-      f8949_fields[[6  + (j - 1) * 8]][[3]] <- tax_8949_short[[i + j - 1, 1]]
-      f8949_fields[[7  + (j - 1) * 8]][[3]] <- tax_8949_short[[i + j - 1, 2]]
-      f8949_fields[[8  + (j - 1) * 8]][[3]] <- tax_8949_short[[i + j - 1, 3]]
-      f8949_fields[[9  + (j - 1) * 8]][[3]] <- sprintf("%.2f", tax_8949_short[[i + j - 1, 4]])
-      f8949_fields[[10 + (j - 1) * 8]][[3]] <- sprintf("%.2f", tax_8949_short[[i + j - 1, 5]])
-      f8949_fields[[11 + (j - 1) * 8]][[3]] <- tax_8949_short[[i + j - 1, 6]]
+    for (j in seq_len(min(form_layout$rows, nrow(tax_8949_short) + 1 - i))) {
+      field <- form_layout$first_row + (j - 1) * 8
+      f8949_fields[[field    ]][[3]] <- tax_8949_short[[i + j - 1, 1]]
+      f8949_fields[[field + 1]][[3]] <- tax_8949_short[[i + j - 1, 2]]
+      f8949_fields[[field + 2]][[3]] <- tax_8949_short[[i + j - 1, 3]]
+      f8949_fields[[field + 3]][[3]] <- sprintf("%.2f", tax_8949_short[[i + j - 1, 4]])
+      f8949_fields[[field + 4]][[3]] <- sprintf("%.2f", tax_8949_short[[i + j - 1, 5]])
+      f8949_fields[[field + 5]][[3]] <- tax_8949_short[[i + j - 1, 6]]
       if (!is.na(tax_8949_short[[i + j - 1, 7]])) {
-        f8949_fields[[12 + (j - 1) * 8]][[3]] <- sprintf("%.2f", tax_8949_short[[i + j - 1, 7]])
+        f8949_fields[[field + 6]][[3]] <- sprintf("%.2f", tax_8949_short[[i + j - 1, 7]])
       }
-      f8949_fields[[13 + (j - 1) * 8]][[3]] <- sprintf("%.2f", tax_8949_short[[i + j - 1, 8]])
+      f8949_fields[[field + 7]][[3]] <- sprintf("%.2f", tax_8949_short[[i + j - 1, 8]])
     }
     
     # Update capital gain/loss total fields
-    f8949_fields[[118]][[3]] <- sprintf("%.2f", sum(tax_8949_short[i:(i + 13), 4], na.rm=TRUE))
-    f8949_fields[[119]][[3]] <- sprintf("%.2f", sum(tax_8949_short[i:(i + 13), 5], na.rm=TRUE))
-    f8949_fields[[121]][[3]] <- sprintf("%.2f", sum(tax_8949_short[i:(i + 13), 7], na.rm=TRUE))
-    f8949_fields[[122]][[3]] <- sprintf("%.2f", sum(tax_8949_short[i:(i + 13), 8], na.rm=TRUE))
+    page_rows <- i:min(i + form_layout$rows - 1, nrow(tax_8949_short))
+    for (column in seq_along(form_layout$totals)) {
+      f8949_fields[[form_layout$totals[column]]][[3]] <-
+        sprintf("%.2f", sum(tax_8949_short[page_rows, c(4, 5, 7, 8)[column]], na.rm=TRUE))
+    }
     
     # Generate PDF file
-    set_fields(
+    output <- paste0(tax_8949_dir, "/f8949_short_", str_pad(k, 4, pad="0"), ".pdf")
+    written <- set_fields(
       input_filepath=f8949,
-      output_filepath=paste0(tax_8949_dir, "/f8949_short_", str_pad(k, 4, pad="0"), ".pdf"),
+      output_filepath=output,
       fields=f8949_fields,
       overwrite=TRUE
     )
+    if (!isTRUE(written)) stop("Failed to write Form 8949 PDF: ", output)
+    generated_8949 <- c(generated_8949, output)
   }
 }
 
 
 # Generate tax form 8949, long-term transactions
 if (nrow(tax_8949_long) > 0) {
-  for (i in seq(1, nrow(tax_8949_long), by=14)) {
+  for (i in seq(1, nrow(tax_8949_long), by=form_layout$rows)) {
     
     # Iterator for file name
     if (i == 1) k <- 1
@@ -242,44 +245,53 @@ if (nrow(tax_8949_long) > 0) {
     
     # Update form identification fields
     f8949_fields <- get_fields(input_filepath=f8949)
-    f8949_fields[[122 + 1]][[3]] <- legal_name
-    f8949_fields[[122 + 2]][[3]] <- ssn
-    f8949_fields[[122 + 5]][[3]] <- "3"
+    f8949_fields[[form_layout$page_offset + 1]][[3]] <- legal_name
+    f8949_fields[[form_layout$page_offset + 2]][[3]] <- ssn
+    f8949_fields[[form_layout$page_offset + form_layout$checkbox]][[3]] <- form_layout$checkbox_value
     
     # Update capital gain/loss entry fields
-    for (j in seq_len(min(14, nrow(tax_8949_long) + 1 - i))) {
-      f8949_fields[[122 + 6  + (j - 1) * 8]][[3]] <- tax_8949_long[[i + j - 1, 1]]
-      f8949_fields[[122 + 7  + (j - 1) * 8]][[3]] <- tax_8949_long[[i + j - 1, 2]]
-      f8949_fields[[122 + 8  + (j - 1) * 8]][[3]] <- tax_8949_long[[i + j - 1, 3]]
-      f8949_fields[[122 + 9  + (j - 1) * 8]][[3]] <- sprintf("%.2f", tax_8949_long[[i + j - 1, 4]])
-      f8949_fields[[122 + 10 + (j - 1) * 8]][[3]] <- sprintf("%.2f", tax_8949_long[[i + j - 1, 5]])
-      f8949_fields[[122 + 11 + (j - 1) * 8]][[3]] <- tax_8949_long[[i + j - 1, 6]]
+    for (j in seq_len(min(form_layout$rows, nrow(tax_8949_long) + 1 - i))) {
+      field <- form_layout$page_offset + form_layout$first_row + (j - 1) * 8
+      f8949_fields[[field    ]][[3]] <- tax_8949_long[[i + j - 1, 1]]
+      f8949_fields[[field + 1]][[3]] <- tax_8949_long[[i + j - 1, 2]]
+      f8949_fields[[field + 2]][[3]] <- tax_8949_long[[i + j - 1, 3]]
+      f8949_fields[[field + 3]][[3]] <- sprintf("%.2f", tax_8949_long[[i + j - 1, 4]])
+      f8949_fields[[field + 4]][[3]] <- sprintf("%.2f", tax_8949_long[[i + j - 1, 5]])
+      f8949_fields[[field + 5]][[3]] <- tax_8949_long[[i + j - 1, 6]]
       if (!is.na(tax_8949_long[[i + j - 1, 7]])) {
-        f8949_fields[[122 + 12 + (j - 1) * 8]][[3]] <- sprintf("%.2f", tax_8949_long[[i + j - 1, 7]])
+        f8949_fields[[field + 6]][[3]] <- sprintf("%.2f", tax_8949_long[[i + j - 1, 7]])
       }
-      f8949_fields[[122 + 13 + (j - 1) * 8]][[3]] <- sprintf("%.2f", tax_8949_long[[i + j - 1, 8]])
+      f8949_fields[[field + 7]][[3]] <- sprintf("%.2f", tax_8949_long[[i + j - 1, 8]])
     }
     
     # Update capital gain/loss total fields
-    f8949_fields[[122 + 118]][[3]] <- sprintf("%.2f", sum(tax_8949_long[i:(i + 13), 4], na.rm=TRUE))
-    f8949_fields[[122 + 119]][[3]] <- sprintf("%.2f", sum(tax_8949_long[i:(i + 13), 5], na.rm=TRUE))
-    f8949_fields[[122 + 121]][[3]] <- sprintf("%.2f", sum(tax_8949_long[i:(i + 13), 7], na.rm=TRUE))
-    f8949_fields[[122 + 122]][[3]] <- sprintf("%.2f", sum(tax_8949_long[i:(i + 13), 8], na.rm=TRUE))
+    page_rows <- i:min(i + form_layout$rows - 1, nrow(tax_8949_long))
+    for (column in seq_along(form_layout$totals)) {
+      f8949_fields[[form_layout$page_offset + form_layout$totals[column]]][[3]] <-
+        sprintf("%.2f", sum(tax_8949_long[page_rows, c(4, 5, 7, 8)[column]], na.rm=TRUE))
+    }
     
     # Generate PDF file
-    set_fields(
+    output <- paste0(tax_8949_dir, "/f8949_long_", str_pad(k, 4, pad="0"), ".pdf")
+    written <- set_fields(
       input_filepath=f8949,
-      output_filepath=paste0(tax_8949_dir, "/f8949_long_", str_pad(k, 4, pad="0"), ".pdf"),
+      output_filepath=output,
       fields=f8949_fields,
       overwrite=TRUE
     )
+    if (!isTRUE(written)) stop("Failed to write Form 8949 PDF: ", output)
+    generated_8949 <- c(generated_8949, output)
   }
 }
 
 # Merge PDF files (Note: staple_pdf will fail with a large number of files)
-staple <- staple_pdf(
-  input_directory=tax_8949_dir,
-  output_filepath=paste0(tax_8949_dir, "/f8949_Final.pdf"),
-  overwrite=TRUE
-)
-if (!isTRUE(staple)) warning("Failed to merge 8949 forms.")
+if (length(generated_8949) > 0) {
+  staple <- staple_pdf(
+    input_files=generated_8949,
+    output_filepath=paste0(tax_8949_dir, "/f8949_Final.pdf"),
+    overwrite=TRUE
+  )
+  if (!isTRUE(staple)) warning("Failed to merge 8949 forms.")
+} else {
+  warning("No Form 8949 pages generated; any existing merged PDF is from an earlier run.")
+}
