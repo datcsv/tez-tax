@@ -16,6 +16,7 @@ suppressPackageStartupMessages({
 
 source("functions/list_check.R")
 source("functions/quick_case.R")
+source("functions/tax_form_layout.R")
 
 check_equal <- function(actual, expected) {
   if (!isTRUE(all.equal(actual, expected, check.attributes=FALSE))) {
@@ -240,11 +241,15 @@ run_test("missing token lot emits an actionable warning", function() {
 })
 
 run_test("PDF merge warns only when Staplr does not report success", function() {
-  merge_code <- tail(parse("04_Tax_Generation.R"), 2)
+  merge_code <- tail(parse("04_Tax_Generation.R"), 1)
   for (result in c(TRUE, FALSE, NA)) {
     env <- new.env(parent=globalenv())
     env$tax_8949_dir <- tempdir()
-    env$staple_pdf <- function(...) result
+    env$generated_8949 <- c("current-short.pdf", "current-long.pdf")
+    env$staple_pdf <- function(input_files, ...) {
+      check_equal(input_files, env$generated_8949)
+      result
+    }
     warnings <- character()
     withCallingHandlers(
       eval(merge_code, envir=env),
@@ -258,6 +263,19 @@ run_test("PDF merge warns only when Staplr does not report success", function() 
     } else {
       check_equal(warnings, "Failed to merge 8949 forms.")
     }
+  }
+})
+
+run_test("PDF template selection rejects unsupported years", function() {
+  for (tax_year in 2021:2025) {
+    layout <- tax_form_layout(tax_year)
+    check_equal(layout$f8949, paste0("forms/", tax_year, "/f8949.pdf"))
+    check_equal(layout$rows, if (tax_year == 2025) 11 else 14)
+  }
+  for (tax_year in c(2020, 2026, NA)) {
+    error <- tryCatch(tax_form_layout(tax_year), error=identity)
+    stopifnot(inherits(error, "error"),
+              grepl("Unsupported tax year", conditionMessage(error), fixed=TRUE))
   }
 })
 
