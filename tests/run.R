@@ -284,6 +284,37 @@ run_test("activity cursor preserves same-level operations and skips transfer act
   stopifnot(grepl("timestamp.le=2024-12-31", urls[2], fixed=TRUE))
 })
 
+run_test("activity pages ignore incompatible unused token metadata", function() {
+  bodies <- c(
+    paste0('[{"id":4,"type":"token_transfer","token":{"metadata":',
+           '{"royalties":{"shares":1}}}},',
+           '{"id":3,"type":"transaction","amount":"12",',
+           '"parameter":{"entrypoint":"transfer","value":{"token_id":"7"}}}]'),
+    paste0('[{"id":2,"type":"token_transfer","token":{"metadata":',
+           '{"royalties":[{"shares":2}]}}},',
+           '{"id":1,"type":"transaction","amount":3,',
+           '"parameter":{"entrypoint":"default","value":"unit"}}]'),
+    '[]'
+  )
+  pages <- lapply(bodies, jsonlite::fromJSON)
+  stopifnot(is.data.frame(pages[[1]]$token$metadata$royalties),
+            is.list(pages[[2]]$token$metadata$royalties),
+            !is.data.frame(pages[[2]]$token$metadata$royalties))
+  calls <- 0L
+  fetch <- function(url) {
+    calls <<- calls + 1L
+    page <- pages[[calls]]
+    list(if (is.data.frame(page)) page else data.frame())
+  }
+  result <- tzkt_account_history("wallet", c("2016-01-01", "2024-12-31"),
+                                 limit=2, fetch=fetch)
+  check_equal(result$id, c(3, 1))
+  check_equal(result$amount, c(12, 3))
+  check_equal(result$parameter$entrypoint, c("transfer", "default"))
+  check_equal(list_check(result$parameter$value[1], "token_id"), "7")
+  stopifnot(!"token" %in% names(result), calls == 3L)
+})
+
 run_test("activity cursor rejects repeated pages", function() {
   fetch <- function(url) list(data.frame(id=c(10, 9), type="transaction"))
   error <- tryCatch({

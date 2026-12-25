@@ -29,13 +29,7 @@ operations <- bind_rows(lapply(unique(wallets), function(address) {
 if (!nrow(operations)) stop("No wallet operations found in the configured date span")
 
 # Drop potential excess variables
-op_names <- c(
-  "type", "id", "level", "timestamp", "block", "hash", "counter", "sender",            
-  "gasLimit", "gasUsed", "storageLimit", "storageUsed", "bakerFee", 
-  "storageFee", "allocationFee", "target", "amount", "parameter", "status",
-  "hasInternals", "quote", "initiator", "nonce", "errors", "contractBalance",
-  "originatedContract"
-)
+op_names <- tzkt_operation_fields
 operations %<>% select(., any_of(op_names))
 
 # Get account operations: Second pass (Get operations by hash)

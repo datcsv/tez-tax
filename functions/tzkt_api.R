@@ -126,6 +126,14 @@ tzkt_fetch_json <- function(urls, fetch_batch=tzkt_fetch_batch,
   results
 }
 
+tzkt_operation_fields <- c(
+  "type", "id", "level", "timestamp", "block", "hash", "counter", "sender",
+  "gasLimit", "gasUsed", "storageLimit", "storageUsed", "bakerFee",
+  "storageFee", "allocationFee", "target", "amount", "parameter", "status",
+  "hasInternals", "quote", "initiator", "nonce", "errors", "contractBalance",
+  "originatedContract"
+)
+
 tzkt_normalize_operations <- function(x) {
   if ("amount" %in% names(x) && is.character(x$amount)) {
     amount <- suppressWarnings(as.numeric(x$amount))
@@ -184,6 +192,7 @@ tzkt_account_history <- function(address, span, quote="usd",
     if (anyNA(page$type) || n > limit) stop("Invalid TzKT activity page for ", address)
     cursor <- page$id[n]
     page <- page[!page$type %in% c("token_transfer", "ticket_transfer"), , drop=FALSE]
+    page <- page[, intersect(names(page), tzkt_operation_fields), drop=FALSE]
     pages[[length(pages) + 1L]] <- tzkt_normalize_operations(page)
     if (n < limit) break
   }
